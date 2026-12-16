@@ -100,15 +100,22 @@ def reconcile(db: duckdb.DuckDBPyConnection, fee_tolerance_cents: int = 100,
                     add_evidence(db, figure_id, source, row["source_file"],
                                  row["source_row"], row["source_hash"])
 
-        for left in ledger:
-            candidates = bank_by_key.pop((left["reference"], left["currency"]), [])
-            status, explanation = _classify(left, candidates, fee_tolerance_cents,
-                                            date_window_days)
-            record(left["reference"], status, explanation, [left], candidates)
-        for candidates in bank_by_key.values():
-            for right in candidates:
-                record(right["reference"], "missing_in_ledger",
-                       "Bank row has no ledger reference and currency.", [], [right])
+        ledger_by_key = defaultdict(list)
+        for row in ledger:
+            ledger_by_key[(row["reference"], row["currency"])].append(row)
+        # One figure per reference and currency, so every source row is cited once.
+        for key, lefts in ledger_by_key.items():
+            candidates = bank_by_key.pop(key, [])
+            if len(lefts) > 1:
+                status, explanation = ("unexplained",
+                                       "Reference appears on more than one ledger row.")
+            else:
+                status, explanation = _classify(lefts[0], candidates, fee_tolerance_cents,
+                                                date_window_days)
+            record(key[0], status, explanation, lefts, candidates)
+        for (reference, _), candidates in bank_by_key.items():
+            record(reference, "missing_in_ledger",
+                   "No ledger row has this bank reference and currency.", [], candidates)
         db.execute("commit")
     except BaseException:
         db.execute("rollback")

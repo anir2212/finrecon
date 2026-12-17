@@ -1,5 +1,9 @@
 # FinRecon measured results
 
+## Repeated-reference regression, 17 December 2026 — synthetic unit checks
+
+Before the fix, two bank-only rows or two ledger rows sharing a reference could collide on a `REC-` figure key and abort reconciliation. `test_reconcile_references.py` now checks one bank-only figure citing both bank rows and one `unexplained` figure citing both ledger rows and matching bank evidence. The local P10 environment ran 63 tests. The seeded batch has neither edge case, so its historical 123/123 authored classifications were not rerun or reclassified. No external finance feed or dashboard run was tested here.
+
 ## Published warehouse integrity check, 11 November 2026
 
 A newly published batch now records a SHA-256 digest of its closed DuckDB warehouse in `published.json`. `publish` checks that digest before atomically replacing the pointer; `resolve_published` checks it on every read and refuses missing, malformed or changed warehouse bytes. The Streamlit state gate therefore shows no figures if this check fails, before reviewer source drill-through can open the database. `sha256_file` now reads in 1 MiB blocks; the digest is unchanged for the same bytes. These checks detect local drift, not a malicious actor who can rewrite both the file and pointer.

@@ -2,6 +2,8 @@
 
 Finance figures are hard to review when nobody can show which feed rows produced them. FinRecon is a local workbench for that problem: it loads six synthetic finance feeds, reconciles ledger entries against bank settlements, checks delivery and accounting controls, and traces each reported figure back to source files and row numbers.
 
+Reconciliation files one figure per reference and currency, citing every matching source row. Repeated ledger references are marked `unexplained` for review; repeated bank-only references stay together in one `missing_in_ledger` figure. The seeded classification score predates these edge cases.
+
 The pipeline is small enough to run on a laptop. It includes a read-only Streamlit review screen, explainable audit rules, a deterministic contract-term extractor, and a restricted question interface over approved SQL queries. [RESULTS.md](RESULTS.md) records measured results and their limits.
 
 ## A screen for analysts

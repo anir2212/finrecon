@@ -258,6 +258,53 @@ class PointerHelperTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 batches.write_manifest(batches.batch_paths(root, ids[0]), status="bogus")
 
+    def test_publish_refuses_pointers_that_readers_would_refuse(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            good, other = "B20261021-000000-000000", "B20261022-000000-000000"
+            for batch_id in (good, other):
+                paths = batches.batch_paths(root, batch_id)
+                paths.directory.mkdir()
+                batches.write_manifest(paths, status="complete")
+                paths.warehouse.write_bytes(batch_id.encode("ascii"))
+            pointer = {"batch_id": good, "warehouse_sha256":
+                       batches.sha256_file(batches.batch_paths(root, good).warehouse)}
+            batches.publish(root, pointer)
+            published = (root / batches.POINTER).read_bytes()
+            # A batch directory whose manifest was copied from another batch.
+            mixed = batches.batch_paths(root, other)
+            mixed.manifest.write_text(json.dumps({"batch_id": good, "status": "complete"}),
+                                      encoding="utf-8")
+            bad_pointers = (
+                ({"batch_id": other, "warehouse_sha256": batches.sha256_file(mixed.warehouse)},
+                 "manifest names"),
+                ({"batch_id": good, "warehouse_sha256": None}, "SHA-256"),
+                ({"batch_id": good}, "SHA-256"),
+            )
+            for bad, message in bad_pointers:
+                with self.assertRaisesRegex(ValueError, message):
+                    batches.publish(root, bad)
+            mixed.warehouse.unlink()
+            batches.write_manifest(mixed, batch_id=other)
+            with self.assertRaisesRegex(ValueError, "warehouse changed"):
+                batches.publish(root, {"batch_id": other, "warehouse_sha256": "0" * 64})
+            self.assertEqual((root / batches.POINTER).read_bytes(), published)
+            self.assertEqual(batches.resolve_published(root).batch_id, good)
+            batches.atomic_write_json(root / batches.POINTER,
+                                      {"batch_id": good, "warehouse_sha256": None})
+            with self.assertRaisesRegex(ValueError, "no warehouse SHA-256"):
+                batches.resolve_published(root)
+
+    def test_failed_atomic_write_leaves_target_and_no_temporary_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "state.json"
+            batches.atomic_write_json(target, {"value": 1})
+            with mock.patch("batches.os.replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    batches.atomic_write_json(target, {"value": 2})
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"value": 1})
+            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["state.json"])
+
     def test_cli_paths_need_both_explicit_paths_or_a_published_batch(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(ValueError):

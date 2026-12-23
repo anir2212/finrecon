@@ -81,11 +81,15 @@ def atomic_write_json(path: Path, value) -> None:
     """Write JSON to a sibling temporary file, flush it, then replace the target."""
     path = Path(path)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with temporary.open("w", encoding="utf-8") as file:
-        file.write(json.dumps(value, indent=2, default=str) + "\n")
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(temporary, path)
+    try:
+        with temporary.open("w", encoding="utf-8") as file:
+            file.write(json.dumps(value, indent=2, default=str) + "\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def write_manifest(paths: BatchPaths, **fields) -> dict:
@@ -106,15 +110,28 @@ def read_pointer(root: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _digest(pointer: dict) -> str | None:
+    value = pointer.get("warehouse_sha256")
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) else None
+
+
 def publish(root: Path, pointer: dict) -> None:
-    """Make one complete batch visible to every reader in a single replace."""
-    paths = batch_paths(root, pointer["batch_id"])
+    """Make one complete batch visible to every reader in a single replace.
+
+    The checks mirror ``resolve_published`` so a pointer that readers would
+    refuse never replaces the previously published batch.
+    """
+    paths = batch_paths(root, pointer.get("batch_id"))
     manifest = json.loads(paths.manifest.read_text(encoding="utf-8"))
     if manifest.get("status") != "complete":
         raise ValueError(f"cannot publish batch with status {manifest.get('status')}")
-    if not re.fullmatch(r"[0-9a-f]{64}", pointer.get("warehouse_sha256", "")):
+    if manifest.get("batch_id") != paths.batch_id:
+        raise ValueError(f"cannot publish {paths.batch_id}: its manifest names "
+                         f"{manifest.get('batch_id')!r}")
+    digest = _digest(pointer)
+    if digest is None:
         raise ValueError("cannot publish a batch without a warehouse SHA-256")
-    if sha256_file(paths.warehouse) != pointer["warehouse_sha256"]:
+    if not paths.warehouse.is_file() or sha256_file(paths.warehouse) != digest:
         raise ValueError("cannot publish a batch whose warehouse changed")
     atomic_write_json(Path(root) / POINTER, pointer)
 
@@ -142,14 +159,14 @@ def resolve_published(root: Path | None = None) -> BatchPaths:
     if pointer is None:
         raise FileNotFoundError(
             f"no published batch under {root}; run `make all` or pass explicit paths")
-    paths = batch_paths(root, pointer["batch_id"])
+    paths = batch_paths(root, pointer.get("batch_id"))
     if not paths.manifest.is_file():
         raise FileNotFoundError(f"published batch directory is missing: {paths.directory}")
     manifest = json.loads(paths.manifest.read_text(encoding="utf-8"))
     if manifest.get("status") != "complete" or manifest.get("batch_id") != paths.batch_id:
         raise ValueError(f"published batch {paths.batch_id} is not complete")
-    digest = pointer.get("warehouse_sha256", "")
-    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+    digest = _digest(pointer)
+    if digest is None:
         raise ValueError(f"published batch {paths.batch_id} has no warehouse SHA-256; "
                          "run `make all` to publish a verified batch")
     if not paths.warehouse.is_file() or sha256_file(paths.warehouse) != digest:

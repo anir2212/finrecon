@@ -183,6 +183,24 @@ class IntegrityRefusalTests(unittest.TestCase):
         self.assertFalse(state["ok"])
         self.assertIn("Report changed after publication: quality_report.json.", state["errors"])
 
+    def test_deleted_report_blocks_all_figures(self):
+        (self.paths.reports / "audit_report.json").unlink()
+        state = load_state(self.root)
+        self.assertFalse(state["ok"])
+        self.assertIn("Missing published report: audit_report.json.", state["errors"])
+
+    def test_interrupted_newer_refresh_is_named_and_complete_batch_shown(self):
+        later = datetime.fromisoformat(self.result["pointer"]["completed_at"]) + timedelta(hours=1)
+        running = batches.batch_paths(self.root, batches.new_batch_id(later))
+        running.directory.mkdir()
+        batches.write_manifest(running, status="running", started_at=later.isoformat())
+        state = load_state(self.root, now=later)
+        self.assertTrue(state["ok"], state["errors"])
+        self.assertEqual(state["paths"].batch_id, self.paths.batch_id)
+        self.assertEqual(state["refresh_status"], "refresh running or interrupted")
+        self.assertTrue(any(running.batch_id in info and "has not published" in info
+                            for info in state["infos"]))
+
     def test_modified_warehouse_blocks_published_readers_and_view(self):
         with self.paths.warehouse.open("ab") as warehouse:
             warehouse.write(b"unexpected appended bytes")

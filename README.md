@@ -31,7 +31,7 @@ make all PYTHON=.venv/bin/python
 make test PYTHON=.venv/bin/python
 ```
 
-`make all` builds a batch under `data/batches/<batch ID>/` (feeds, a fresh DuckDB warehouse, reports and the BI snapshot), validates it and then publishes it in `data/batches/published.json`. Generated data is ignored by Git. `make dashboard` opens the screen as `summary`; `make dashboard-reviewer` opens it as `reviewer`. The optional browser walkthrough and Tableau extract need `requirements-browser.txt` (plus an installed Google Chrome) and `requirements-tableau.txt`. To inspect a figure and its underlying rows, run:
+`make all` builds a batch under `data/batches/<batch ID>/` (feeds, a fresh DuckDB warehouse, reports and the BI snapshot), validates it and then publishes it in `data/batches/published.json`. Generated data is ignored by Git. `make dashboard` opens the screen as `summary`; `make dashboard-reviewer` opens it as `reviewer`. Both need `.venv/bin/python -m pip install -r requirements-dashboard.txt` first (Streamlit is not in the core requirements). The optional browser walkthrough and Tableau extract need `requirements-browser.txt` (plus an installed Google Chrome) and `requirements-tableau.txt`. To inspect a figure and its underlying rows, run:
 
 ```sh
 .venv/bin/python pipeline.py trace --figure-id REC-PAY-00001

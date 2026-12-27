@@ -1,1 +1,4 @@
 duckdb==1.4.1
+# DuckDB imports pytz to return TIMESTAMPTZ columns (load manifest, batch
+# times) to Python; without it the pipeline and quality checks stop.
+pytz==2026.6

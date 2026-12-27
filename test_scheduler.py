@@ -11,6 +11,8 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
+import pipeline
+from batches import read_pointer
 from gen.synthetic import generate
 from scheduler import LABEL, ZONE, is_due, render_launchd, run_if_due, week_start
 from warehouse import connect, ingest
@@ -72,6 +74,30 @@ class SchedulerTests(unittest.TestCase):
                          {"Weekday": 1, "Hour": 9, "Minute": 0})
         self.assertIn("run-if-due", plist["ProgramArguments"])
         self.assertEqual(plist["ProgramArguments"][0], os.path.abspath(sys.executable))
+
+    def test_default_run_checks_the_published_batch_and_records_its_id(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            batches = root / "batches"
+            now = datetime.now(ZONE)
+            empty = run_if_due(None, None, root / "empty", now=now, force=True,
+                               batch_root=batches)
+            self.assertEqual(empty["status"], "error")
+            self.assertIn("no published batch",
+                          json.loads(Path(empty["report"]).read_text())["error"])
+            pipeline.run_batch(batches, count=40, keep=3)
+            now = datetime.now(ZONE)
+            batch_id = read_pointer(batches)["batch_id"]
+            result = run_if_due(None, None, root / "reports", now=now, force=True,
+                                batch_root=batches)
+            self.assertEqual(result["status"], "pass")
+            report = json.loads(Path(result["report"]).read_text())
+            self.assertEqual(report["batch_id"], batch_id)
+            self.assertTrue(report["warehouse"].startswith(str(batches / batch_id)))
+            half = run_if_due(root / "w.duckdb", None, root / "half", now=now, force=True)
+            self.assertEqual(half["status"], "error")
+            self.assertIn("both warehouse and data directory",
+                          json.loads(Path(half["report"]).read_text())["error"])
 
 
 if __name__ == "__main__":
